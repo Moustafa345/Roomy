@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react'
+import React, {useEffect, useRef, useState} from 'react';
 import {useOutletContext} from "react-router";
 import {CheckCircle2, ImageIcon, UploadIcon} from "lucide-react";
 import {PROGRESS_INTERVAL_MS, PROGRESS_STEP, REDIRECT_DELAY_MS} from "../lib/constants";
@@ -12,8 +12,18 @@ const Upload = ({ onComplete }: UploadProps) => {
     const [isDragging, setIsDragging] = useState(false);
     const [progress, setProgress] = useState(0);
     const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const base64Ref = useRef<string | null>(null);
 
     const { isSignedIn } = useOutletContext<AuthContext>();
+
+    useEffect(() => {
+                if (progress >= 100 && base64Ref.current) {
+                        const timeout = setTimeout(() => {
+                                onComplete?.(base64Ref.current!);
+                            }, REDIRECT_DELAY_MS);
+                        return () => clearTimeout(timeout);
+                    }
+            }, [progress, onComplete]);
 
     const processFile = (file: File) => {
         if (!isSignedIn) return;
@@ -22,24 +32,21 @@ const Upload = ({ onComplete }: UploadProps) => {
         setProgress(0);
 
         const reader = new FileReader();
+        reader.onerror = () => {
+            setFile(null);
+            setProgress(0);
+        };
         reader.onloadend = () => {
-            const base64 = reader.result as string;
+            base64Ref.current = reader.result as string;
 
             intervalRef.current = setInterval(() => {
                 setProgress((prev) => {
-                    if (prev >= 100) {
-                        if (intervalRef.current) {
-                            clearInterval(intervalRef.current);
-                            intervalRef.current = null;
-                        }
-
-                        setTimeout(() => {
-                            onComplete?.(base64);
-                        }, REDIRECT_DELAY_MS);
-
-                        return 100;
-                    }
-                    return prev + PROGRESS_STEP;
+                    const next = Math.min(prev + PROGRESS_STEP, 100);
+                         if (next >= 100 && intervalRef.current) {
+                             clearInterval(intervalRef.current);
+                             intervalRef.current = null;
+                             }
+                         return next;
                 });
             }, PROGRESS_INTERVAL_MS);
         };
@@ -70,7 +77,7 @@ const Upload = ({ onComplete }: UploadProps) => {
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!isSignedIn) return;
         const selectedFile = e.target.files?.[0];
-        if (selectedFile) {
+        if (selectedFile && selectedFile.type.startsWith('image/')) {
             processFile(selectedFile);
         }
     };
